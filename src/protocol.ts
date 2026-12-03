@@ -5,6 +5,10 @@ export type ItemStatus = 'needs_you' | 'in_progress' | 'waiting' | 'planned'
 export type BotItem = {
   bot: string
   number: number
+  /** The paired Orca server the bot lives on (`server.on` in `orca bot list`), or null for this computer. */
+  environment: string | null
+  /** The item's identity across computers: its number, prefixed with its server when it has one. */
+  key: string
   status: ItemStatus
   title: string
   /** The question the bot asked, when it asked one. */
@@ -48,7 +52,12 @@ export type Deadline = {
 }
 
 /** One item to unfold, optionally with its description or history folds open. */
-export type FocusRequest = { number: number; open?: ('detail' | 'history')[]; unfold?: boolean }
+export type FocusRequest = {
+  number: number
+  environment?: string | null
+  open?: ('detail' | 'history')[]
+  unfold?: boolean
+}
 
 export type ItemDetail = {
   /** What the bot asks, at most five, each with the replies it offers (the recommended one marked). */
@@ -70,27 +79,30 @@ export type Board = {
   loadedAt: number
   /** Each bot's mascot as Orca draws it, a data URL keyed by bot name; a bot without one is left out. */
   avatars: Record<string, string>
-  /** Items this panel set aside, which it can bring back; one set aside in Orca is only shown. */
-  snoozedHere: number[]
+  /** Items this panel set aside, by key, which it can bring back; one set aside in Orca is only shown. */
+  snoozedHere: string[]
 }
 
 declare module 'orca' {
   interface PluginRequests {
-    /** Every open item of every bot on this computer, read through the `orca` CLI. */
+    /** Every open item of every bot on this computer and its paired servers, read through the `orca` CLI. */
     'board.load': { output: Board }
     /** One item's full content, as `orca bot item show` gives it. */
-    'item.show': { input: { number: number }; output: ItemDetail }
+    'item.show': { input: { number: number; environment?: string | null }; output: ItemDetail }
     /** Shows the bot's workspace holding this chat, where the person answers. */
-    'chat.open': { input: { chatId: string }; output: { opened: boolean; reason?: string } }
+    'chat.open': {
+      input: { chatId: string; environment?: string | null }
+      output: { opened: boolean; reason?: string }
+    }
     /** Unfolds one item in every open panel: what a command or `orca plugin dev request` uses to show it. */
     'item.focus': { input: FocusRequest; output: { posted: boolean } }
     /** Sends the person's answers into the chat that owns the item, once the item still waits on them. */
     'item.answer': {
-      input: { number: number; answers: { question: string; reply: string }[] }
+      input: { number: number; environment?: string | null; answers: { question: string; reply: string }[] }
       output: { sent: boolean; reason?: string }
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
-    'item.snooze': { input: { number: number; until: number | null }; output: Board }
+    'item.snooze': { input: { number: number; environment?: string | null; until: number | null }; output: Board }
   }
   interface PluginPanelEvents {
     'item.focus': FocusRequest

@@ -2,12 +2,12 @@
 // lists them, and keeps reading them while Orca runs, to count what waits on you in the status bar
 // and notify what newly does. It answers, changes and closes nothing; it stores only the snoozes.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { isSnoozed, toBotItem } from './items.ts'
+import { isSnoozed, itemKey, toBotItem } from './items.ts'
 import { toItemDetail } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type { Board, BotItem, ItemDetail } from './protocol.ts'
 import { botAvatars } from './server/avatars.ts'
-import { run } from './server/exec.ts'
+import { orcaCommand, run } from './server/exec.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
 const PAGE = 100
@@ -16,7 +16,10 @@ const PARALLEL = 3
 
 type Runner = (args: string[]) => Promise<string>
 
-const orcaCli: Runner = (args) => run('orca', args)
+const orcaCli: Runner = (args) => run(orcaCommand(), args)
+
+/** A bot on a paired Orca server is read and written there: every call about it names that server. */
+const on = (environment: string | null | undefined): string[] => (environment ? ['--environment', environment] : [])
 
 type Envelope<T> = { ok?: boolean; result?: T; error?: { message?: string } }
 
@@ -26,20 +29,30 @@ async function cli<T>(runner: Runner, args: string[]): Promise<T> {
   return parsed.result
 }
 
-async function botNames(runner: Runner): Promise<string[]> {
-  const { bots } = await cli<{ bots?: { name?: unknown }[] }>(runner, ['bot', 'list'])
-  return (bots ?? []).flatMap((bot) => (typeof bot.name === 'string' ? [bot.name] : []))
+/** A bot `orca bot list` names, with the paired server it lives on (its `server.on`), if any. */
+type BotRef = { name: string; environment: string | null }
+
+async function botRefs(runner: Runner): Promise<BotRef[]> {
+  const { bots } = await cli<{ bots?: { name?: unknown; server?: { on?: unknown } | null }[] }>(runner, ['bot', 'list'])
+  return (bots ?? []).flatMap((bot) =>
+    typeof bot.name === 'string'
+      ? [{ name: bot.name, environment: typeof bot.server?.on === 'string' && bot.server.on ? bot.server.on : null }]
+      : []
+  )
 }
 
-async function openItems(runner: Runner, bot: string): Promise<{ items: BotItem[]; cut: boolean }> {
+async function openItems(
+  runner: Runner,
+  { name: bot, environment }: BotRef
+): Promise<{ items: BotItem[]; cut: boolean }> {
   const items: BotItem[] = []
   let cursor: string | null = null
   for (let page = 0; page < MAX_PAGES; page++) {
-    const args = ['bot', 'item', 'list', '--bot', bot, '--limit', String(PAGE)]
+    const args = ['bot', 'item', 'list', '--bot', bot, '--limit', String(PAGE), ...on(environment)]
     if (cursor) args.push('--cursor', cursor)
     const result = await cli<{ items?: unknown[]; nextCursor?: unknown }>(runner, args)
     for (const raw of result.items ?? []) {
-      const item = toBotItem(bot, raw as Parameters<typeof toBotItem>[1])
+      const item = toBotItem(bot, raw as Parameters<typeof toBotItem>[1], Date.now(), environment)
       if (item) items.push(item)
     }
     cursor = typeof result.nextCursor === 'string' ? result.nextCursor : null
@@ -52,13 +65,14 @@ export async function loadBoard(
   runner: Runner = orcaCli,
   avatars: (names: string[]) => Promise<Board['avatars']> = botAvatars
 ): Promise<Board> {
-  const names = await botNames(runner)
+  const bots = await botRefs(runner)
+  const names = bots.map((bot) => bot.name)
   const items: BotItem[] = []
   const failures: Board['failures'] = []
-  for (let at = 0; at < names.length; at += PARALLEL) {
+  for (let at = 0; at < bots.length; at += PARALLEL) {
     await Promise.all(
-      names.slice(at, at + PARALLEL).map((bot) =>
-        openItems(runner, bot).then(
+      bots.slice(at, at + PARALLEL).map(({ name: bot, environment }) =>
+        openItems(runner, { name: bot, environment }).then(
           (found) => {
             items.push(...found.items)
             if (found.cut) failures.push({ bot, reason: t().cutAt(PAGE * MAX_PAGES) })
@@ -72,8 +86,8 @@ export async function loadBoard(
   return { items, failures, loadedAt: Date.now(), avatars: await avatars(names).catch(() => ({})), snoozedHere: [] }
 }
 
-export async function showItem(runner: Runner, number: number): Promise<ItemDetail> {
-  return toItemDetail(await cli(runner, ['bot', 'item', 'show', String(number)]))
+export async function showItem(runner: Runner, number: number, environment: string | null = null): Promise<ItemDetail> {
+  return toItemDetail(await cli(runner, ['bot', 'item', 'show', String(number), ...on(environment)]))
 }
 
 /** One question of the item and the reply the person chose or wrote for it. */
@@ -97,7 +111,8 @@ export async function answerItem(
   runner: Runner,
   number: number,
   answers: readonly Answer[],
-  alreadyAnswered: string | null = null
+  alreadyAnswered: string | null = null,
+  environment: string | null = null
 ): Promise<{ sent: boolean; reason?: string; question?: string }> {
   const given = answers
     .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply).slice(0, MAX_REPLY) }))
@@ -105,7 +120,7 @@ export async function answerItem(
   if (!given.length) return { sent: false, reason: t().pickAnAnswer }
   const { item } = await cli<{
     item?: { status?: unknown; title?: unknown; owner?: { name?: unknown }; question?: { eventId?: unknown } | null }
-  }>(runner, ['bot', 'item', 'show', String(number)])
+  }>(runner, ['bot', 'item', 'show', String(number), ...on(environment)])
   const bot = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof bot !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
@@ -125,7 +140,8 @@ export async function answerItem(
     '--subject',
     t().answerSubject(number),
     '--body',
-    answerBody(number, title, given)
+    answerBody(number, title, given),
+    ...on(environment)
   ])
   return { sent: true, question }
 }
@@ -136,11 +152,13 @@ type OpenWorkspace = (workspaceId: string) => Promise<unknown>
 export async function openChat(
   runner: Runner,
   open: OpenWorkspace,
-  chatId: string
+  chatId: string,
+  environment: string | null = null
 ): Promise<{ opened: boolean; reason?: string }> {
   const { agents } = await cli<{ agents?: { orcaSessionId?: unknown; worktreeId?: unknown }[] }>(runner, [
     'agent',
-    'list'
+    'list',
+    ...on(environment)
   ])
   const workspaceId = agents?.find((agent) => agent.orcaSessionId === chatId)?.worktreeId
   if (typeof workspaceId !== 'string') return { opened: false, reason: t().chatGone }
@@ -148,22 +166,22 @@ export async function openChat(
   return { opened: true }
 }
 
-/** Snoozes kept by this plugin, by item number, with the time each one ends. */
+/** Snoozes kept by this plugin, by item key (the bare number on this computer), with the time each one ends. */
 export type Snoozes = Record<string, number>
 
 /** This panel's snoozes on top of Orca's: the later date holds, an ended one is ignored. */
 export function withSnoozes(board: Board, snoozes: Snoozes, now: number): Board {
-  const snoozedHere: number[] = []
+  const snoozedHere: string[] = []
   const items = board.items.map((item) => {
-    const until = snoozes[String(item.number)]
+    const until = snoozes[item.key]
     if (typeof until !== 'number' || until <= now) return item
-    snoozedHere.push(item.number)
+    snoozedHere.push(item.key)
     return { ...item, snoozedUntil: Math.max(until, item.snoozedUntil ?? 0) }
   })
   return { ...board, items, snoozedHere }
 }
 
-/** Answers sent from this panel, by item number: the question they answered and when they left. */
+/** Answers sent from this panel, by item key: the question they answered and when they left. */
 export type Answered = Record<string, { question: string; at: number }>
 
 /**
@@ -172,7 +190,7 @@ export type Answered = Record<string, { question: string; at: number }>
  */
 export function withAnswers(board: Board, answered: Answered): Board {
   const items = board.items.map((item) => {
-    const sent = answered[String(item.number)]
+    const sent = answered[item.key]
     if (!sent || item.status !== 'needs_you' || item.questionId === null || sent.question !== item.questionId)
       return item
     return {
@@ -219,8 +237,8 @@ export const failedLine = (reason: string) => ({
 })
 
 /** What newly waits on you since the last read; the first read only sets what is already known. */
-export function arrivals(known: ReadonlyMap<number, string> | null, waiting: readonly BotItem[]): BotItem[] {
-  return known === null ? [] : waiting.filter((item) => !known.has(item.number))
+export function arrivals(known: ReadonlyMap<string, string> | null, waiting: readonly BotItem[]): BotItem[] {
+  return known === null ? [] : waiting.filter((item) => !known.has(item.key))
 }
 
 /**
@@ -228,11 +246,11 @@ export function arrivals(known: ReadonlyMap<number, string> | null, waiting: rea
  * items do not all read as new once it answers again.
  */
 export function nextKnown(
-  known: ReadonlyMap<number, string> | null,
+  known: ReadonlyMap<string, string> | null,
   waiting: readonly BotItem[],
   unread: readonly string[]
-): Map<number, string> {
-  const next = new Map(waiting.map((item) => [item.number, item.bot] as const))
+): Map<string, string> {
+  const next = new Map(waiting.map((item) => [item.key, item.bot] as const))
   for (const [number, bot] of known ?? []) if (unread.includes(bot)) next.set(number, bot)
   return next
 }
@@ -268,7 +286,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   // as the CLI read it: a snooze removed must not keep the date it put on the item
   let latestRead: Board | null = null
   let shown = ''
-  let known: Map<number, string> | null = null
+  let known: Map<string, string> | null = null
   // two panels, the timer, or a timed-out request retried, share the read already running
   let inFlight: Promise<Board> | null = null
 
@@ -339,14 +357,15 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
   orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
-  orca.panels.handle('item.answer', async ({ number, answers }) => {
+  orca.panels.handle('item.answer', async ({ number, environment, answers }) => {
     const sent = await answered()
-    const result = await answerItem(orcaCli, number, answers, sent[String(number)]?.question ?? null)
+    const key = itemKey(number, environment)
+    const result = await answerItem(orcaCli, number, answers, sent[key]?.question ?? null, environment ?? null)
     if (result.sent && result.question) {
       // only what still matches an open question is kept, so the store never grows
-      const open = new Map((latestRead?.items ?? []).map((item) => [String(item.number), item.questionId]))
-      const kept = Object.fromEntries(Object.entries(sent).filter(([key, entry]) => open.get(key) === entry.question))
-      kept[String(number)] = { question: result.question, at: Date.now() }
+      const open = new Map((latestRead?.items ?? []).map((item) => [item.key, item.questionId]))
+      const kept = Object.fromEntries(Object.entries(sent).filter(([at, entry]) => open.get(at) === entry.question))
+      kept[key] = { question: result.question, at: Date.now() }
       await orca.storage.set(ANSWERS_KEY, kept)
       if (latestRead) await publish(latestRead)
     }
@@ -354,24 +373,30 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (result.sent) setTimeout(() => void read().catch(log), SETTLE_MS)
     return result
   })
-  orca.panels.handle('item.snooze', async ({ number, until }) => {
+  orca.panels.handle('item.snooze', async ({ number, environment, until }) => {
     const now = Date.now()
+    const key = itemKey(number, environment)
     // ended snoozes are dropped as the next one is written, so the store never grows
     const kept = Object.fromEntries(Object.entries(await snoozes()).filter(([, end]) => end > now))
     if (until === null || until <= now) {
-      delete kept[String(number)]
+      delete kept[key]
       // brought back by hand, it is no news: only a snooze reaching its day notifies
-      known?.set(number, latestRead?.items.find((item) => item.number === number)?.bot ?? '')
-    } else kept[String(number)] = until
+      known?.set(key, latestRead?.items.find((item) => item.key === key)?.bot ?? '')
+    } else kept[key] = until
     await orca.storage.set(SNOOZES_KEY, kept)
     return latestRead ? publish(latestRead) : read()
   })
-  orca.panels.handle('item.show', ({ number }) => showItem(orcaCli, number))
-  orca.panels.handle('chat.open', ({ chatId }) =>
-    openChat(orcaCli, (workspaceId) => orca.host.call('workspace.open', { workspaceId }), chatId)
+  orca.panels.handle('item.show', ({ number, environment }) => showItem(orcaCli, number, environment ?? null))
+  orca.panels.handle('chat.open', ({ chatId, environment }) =>
+    openChat(orcaCli, (workspaceId) => orca.host.call('workspace.open', { workspaceId }), chatId, environment ?? null)
   )
   orca.panels.handle('item.focus', (request) => {
-    orca.panels.post('item.focus', { number: request.number, open: request.open ?? [], unfold: request.unfold })
+    orca.panels.post('item.focus', {
+      number: request.number,
+      environment: request.environment ?? null,
+      open: request.open ?? [],
+      unfold: request.unfold
+    })
     return { posted: true }
   })
 }

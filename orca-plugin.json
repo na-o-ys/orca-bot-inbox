@@ -2,13 +2,13 @@
   "manifestVersion": 2,
   "id": "bot-inbox",
   "name": "Bot Inbox",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Every item your Orca bots wait on you for, in one sidebar panel, what needs you first. Answer a bot's question from the panel, snooze an item until tomorrow or next week, see its pull requests, and count what needs you in the status bar.",
   "author": {
     "name": "ablause",
     "url": "https://github.com/ablause"
   },
-  "repository": "https://github.com/ablause/orca-bot-inbox",
+  "repository": "https://github.com/na-o-ys/orca-bot-inbox",
   "license": "MIT",
   "icon": "assets/icon.png",
   "cover": {

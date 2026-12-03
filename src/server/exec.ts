@@ -13,10 +13,34 @@ const EXTRA_PATH = [
 const PATH = [...(process.env.PATH ?? '').split(delimiter), ...EXTRA_PATH].filter(Boolean).join(delimiter)
 
 function which(command: string): string {
-  const found = PATH.split(delimiter)
+  return find(command) ?? command
+}
+
+/** Where a command is: a path as given when it exists, else the first PATH folder holding it. */
+function find(command: string, path = PATH, exists: (file: string) => boolean = existsSync): string | undefined {
+  if (command.includes('/')) return exists(command) ? command : undefined
+  return path
+    .split(delimiter)
+    .filter(Boolean)
     .map((dir) => join(dir, command))
-    .find((candidate) => existsSync(candidate))
-  return found ?? command
+    .find((candidate) => exists(candidate))
+}
+
+/**
+ * The Orca CLI: what Orca names in ORCA_CLI_COMMAND, else `orca`, else `orca-ide`, the name Orca
+ * registers on Linux. Nothing found keeps `orca`, so the error names the usual command.
+ */
+export function orcaCommand(
+  env: Record<string, string | undefined> = process.env,
+  path = PATH,
+  exists: (file: string) => boolean = existsSync
+): string {
+  const candidates = [env.ORCA_CLI_COMMAND?.trim(), 'orca', 'orca-ide'].filter((name): name is string => !!name)
+  for (const name of candidates) {
+    const found = find(name, path, exists)
+    if (found) return found
+  }
+  return 'orca'
 }
 
 export class CommandError extends Error {}

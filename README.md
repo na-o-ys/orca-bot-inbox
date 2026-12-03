@@ -39,7 +39,7 @@ The plugin runs its own code on your machine, as you, which Orca marks as **Full
 - **Your bots.** No plugin API lists bot items, so the worker runs `orca bot list` and `orca bot item list` for each bot, and `orca bot item show` when you unfold an item. Closed and canceled items are left out.
 - **Your answers.** The only thing it ever sends is the answer you press **Send answer** (or the recommended reply) for, through `orca orchestration send` to the bot that owns the item, as a message in the item's chat. The item is read again first, so an answer never lands on a question already settled or answered.
 - **Orca.** `workspace:write` is used only to show a bot's workspace when you press **Open chat**; `agent:read` to read the bots again when an agent's status settles; `notifications:show` for what newly needs you; `settings:own` for the language.
-- **Storage.** It keeps your snoozes, the answers it sent and which items you have seen in its own storage (`storage:own`), by item number.
+- **Storage.** It keeps your snoozes, the answers it sent and which items you have seen in its own storage (`storage:own`), by item number (prefixed with the server's name for a bot on a paired Orca server).
 
 It never changes, closes or reassigns an item, makes no network call and keeps no analytics.
 
@@ -66,3 +66,8 @@ orca plugin dev watch .
 ## License
 
 [MIT](LICENSE). The bundled Preact, htm and Lucide icons keep their own licenses, in `src/vendor`.
+
+## Fork changes (na-o-ys)
+
+- **Bots on paired servers.** `orca bot list` also names the bots of a paired Orca server, with `server.on`. Every call about such a bot (reading its items, showing one, answering it, opening its chat) now adds `--environment <server.on>`, and its items are told apart from same-numbered items on this computer.
+- **The CLI's name.** The worker runs `$ORCA_CLI_COMMAND`, else `orca`, else `orca-ide` (the name Orca registers on Linux).

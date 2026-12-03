@@ -230,7 +230,16 @@ function questionOf(raw: RawItem['question']): string | null {
 }
 
 /** One row of `orca bot item list --json`, or null when it is closed or not an item. */
-export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem | null {
+/** An item's identity across computers: an item on this computer keeps its bare number, as before. */
+export const itemKey = (number: number, environment: string | null | undefined): string =>
+  environment ? `${environment}:${number}` : String(number)
+
+export function toBotItem(
+  bot: string,
+  raw: RawItem,
+  now = Date.now(),
+  environment: string | null = null
+): BotItem | null {
   const status = raw.status
   const title = text(raw.title)
   if (typeof status !== 'string' || !OPEN.has(status) || typeof raw.number !== 'number' || !title) return null
@@ -240,6 +249,8 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
   return {
     bot,
     number: raw.number,
+    environment,
+    key: itemKey(raw.number, environment),
     status: status as ItemStatus,
     title,
     question,

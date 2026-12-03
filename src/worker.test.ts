@@ -59,7 +59,7 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     snoozed.items.map((row) => row.snoozedUntil),
     [NOW + 2 * DAY, NOW + 3 * DAY, null]
   )
-  assert.deepEqual(snoozed.snoozedHere, [1, 2])
+  assert.deepEqual(snoozed.snoozedHere, ['1', '2'])
   assert.deepEqual(
     waitingOnYou(snoozed, NOW).map((row) => row.number),
     [3]
@@ -76,7 +76,7 @@ test('the first read notifies nothing; later, one arrival names its bot and seve
   const a = item({ number: 1, bot: 'Cofounder', title: 'Choisir' })
   const b = item({ number: 2, bot: 'Release Manager' })
   assert.deepEqual(arrivals(null, [a]), [])
-  assert.deepEqual(arrivals(new Map([[1, 'Cofounder']]), [a, b]), [b])
+  assert.deepEqual(arrivals(new Map([['1', 'Cofounder']]), [a, b]), [b])
   assert.deepEqual(notificationOf([a]), { title: 'Cofounder a besoin de toi', body: '1 Choisir' })
   assert.deepEqual(notificationOf([a, b]), {
     title: "2 nouvelles cartes t'attendent",
@@ -97,13 +97,13 @@ test('an unreadable bot keeps its items known, so its answer is no flood, and th
   const b = item({ number: 2, bot: 'Broken' })
   const known = nextKnown(
     new Map([
-      [1, 'Cofounder'],
-      [2, 'Broken']
+      ['1', 'Cofounder'],
+      ['2', 'Broken']
     ]),
     [a],
     ['Broken']
   )
-  assert.deepEqual([...known.keys()], [1, 2])
+  assert.deepEqual([...known.keys()], ['1', '2'])
   assert.deepEqual(arrivals(known, [a, b]), [])
   assert.deepEqual(attentionLine([a], ['Broken']), {
     text: 'Bots 1+',
@@ -257,4 +257,77 @@ test('on an English machine the bot gets its answer in English, and the status b
     assert.deepEqual(notificationOf([a]), { title: 'Cofounder needs you', body: '1 Pick' })
     assert.equal(notificationOf([a, b])?.title, '2 new items need you')
   })
+})
+
+test('a bot on a paired server is read there, and its items keep apart from a same number here', async () => {
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    if (args[1] === 'list')
+      return envelope({
+        bots: [
+          { name: 'Env', server: null },
+          { name: 'Oma', server: { name: 'macmini', on: 'macmini' } }
+        ]
+      })
+    const bot = args[args.indexOf('--bot') + 1]
+    if (bot === 'Oma' && !args.includes('--environment')) throw new Error('No bot named Oma')
+    return envelope({ items: [{ number: 2, status: 'needs_you', title: bot, createdAt: 1 }], nextCursor: null })
+  }
+  const board = await loadBoard(runner, async () => ({}))
+  assert.deepEqual(board.failures, [])
+  assert.deepEqual(
+    board.items.map((row) => [row.bot, row.number, row.environment, row.key]),
+    [
+      ['Env', 2, null, '2'],
+      ['Oma', 2, 'macmini', 'macmini:2']
+    ]
+  )
+  const reads = calls.filter((args) => args[1] === 'item')
+  assert.deepEqual(
+    reads.map((args) => (args.includes('--environment') ? args[args.indexOf('--environment') + 1] : null)),
+    [null, 'macmini']
+  )
+})
+
+test('showing, answering and opening the chat of an item on a paired server all name that server', async () => {
+  const { showItem, answerItem } = await import('./worker')
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    if (args[1] === 'item')
+      return envelope({
+        item: { status: 'needs_you', title: 'Choisir', owner: { name: 'Oma' }, question: { eventId: 'e1' } }
+      })
+    if (args[0] === 'agent') return envelope({ agents: [{ orcaSessionId: 'chat-1', worktreeId: 'folder:abc' }] })
+    return envelope({})
+  }
+  await showItem(runner, 2, 'macmini').catch(() => undefined)
+  const sent = await answerItem(runner, 2, [{ question: 'Quoi ?', reply: 'Oui' }], null, 'macmini')
+  assert.equal(sent.sent, true)
+  await openChat(runner, async () => undefined, 'chat-1', 'macmini')
+  assert.equal(calls.length, 4)
+  for (const args of calls) assert.equal(args[args.indexOf('--environment') + 1], 'macmini', args.join(' '))
+  assert.ok(calls.some((args) => args[0] === 'orchestration' && args.includes('bot:Oma')))
+  // an item here names no server, as before
+  calls.length = 0
+  await answerItem(runner, 2, [{ question: 'Quoi ?', reply: 'Oui' }])
+  assert.ok(calls.every((args) => !args.includes('--environment')))
+})
+
+test('snoozes and answers kept here are told apart by server', async () => {
+  const { withSnoozes } = await import('./worker')
+  const board = {
+    loadedAt: NOW,
+    failures: [],
+    avatars: {},
+    snoozedHere: [],
+    items: [item({ number: 2 }), item({ number: 2, environment: 'macmini' })]
+  }
+  const snoozed = withSnoozes(board, { 'macmini:2': NOW + DAY }, NOW)
+  assert.deepEqual(
+    snoozed.items.map((row) => row.snoozedUntil),
+    [null, NOW + DAY]
+  )
+  assert.deepEqual(snoozed.snoozedHere, ['macmini:2'])
 })
