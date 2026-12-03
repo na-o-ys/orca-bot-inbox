@@ -48,13 +48,13 @@ export type View = {
 function botChips(board: Board): BotChip[] {
   const chips = new Map<string, BotChip>()
   for (const item of board.items) {
-    const key = botKey(item.bot, item.environment)
+    const key = botKey(item)
     let chip = chips.get(key)
     if (!chip) {
       chip = {
         key,
         bot: item.bot,
-        name: botName(item.bot, item.environment),
+        name: botName(item),
         avatar: board.avatars[key] ?? null,
         needsYou: 0,
         open: 0
@@ -78,7 +78,7 @@ export function buildView(board: Board, chosen: Choices): View {
     .filter((item) => isSnoozed(item, now))
     .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || a.number - b.number || a.key.localeCompare(b.key))
   const { count, oldestAt } = needsYou(shown)
-  const waitingBots = new Set(shown.filter((item) => item.status === 'needs_you').map((item) => item.bot)).size
+  const waitingBots = new Set(shown.filter((item) => item.status === 'needs_you').map(botKey)).size
   const sections: { status: GroupKey; label: string; items: BotItem[] }[] = [
     ...groupItems(shown),
     ...(snoozed.length ? [{ status: 'snoozed' as const, label: t().snoozedGroup, items: snoozed }] : [])

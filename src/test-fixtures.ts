@@ -1,4 +1,5 @@
 import type { BotItem } from './protocol'
+import { itemKey } from './items'
 import { language, setLanguage, type Language } from './i18n'
 
 // the assertions are written in French, whatever language the machine running them speaks
@@ -22,7 +23,7 @@ export function item(fields: Partial<BotItem> & Pick<BotItem, 'number'>): BotIte
   return {
     bot: 'Cofounder',
     environment: fields.environment ?? null,
-    key: fields.environment ? `${fields.environment}:${fields.number}` : String(fields.number),
+    key: itemKey(fields.number, fields.environment),
     status: 'needs_you',
     title: `Carte ${fields.number}`,
     question: null,

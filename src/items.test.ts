@@ -4,7 +4,6 @@ import {
   ageLabel,
   whenLabel,
   applyFilters,
-  choices,
   dateMention,
   deadlineOf,
   shorten,
@@ -166,7 +165,6 @@ test('filters by bot, and counts what needs you', () => {
   )
   assert.deepEqual(needsYou(items), { count: 2, oldestAt: NOW - 7 * DAY })
   assert.deepEqual(needsYou([]), { count: 0, oldestAt: null })
-  assert.deepEqual(choices(['Écrire', 'Bot', null, 'Bot']), ['Bot', 'Écrire'])
 })
 
 test('a long question is cut at a word, a short one is kept', () => {

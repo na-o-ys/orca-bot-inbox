@@ -394,11 +394,7 @@ function Detail({
       </button>`
     : null
   const chat = item.chatId
-    ? html`<button
-        class="quiet"
-        onClick=${onOpenChat}
-        aria-label=${strings.openChatOf(botName(item.bot, item.environment))}
-      >
+    ? html`<button class="quiet" onClick=${onOpenChat} aria-label=${strings.openChatOf(botName(item))}>
         <span>${strings.openChat}</span><${Icon} name="external" size=${11} />
       </button>`
     : null
@@ -407,9 +403,7 @@ function Detail({
   const actions = html`<div class="actions">${submit}${chat}${sending === 'sent' || !snoozable ? null : later}</div>`
   const sentNote =
     sending === 'sent'
-      ? html`<p class="sent" role="status">
-          <${Icon} name="check" size=${12} />${strings.sentTo(botName(item.bot, item.environment))}
-        </p>`
+      ? html`<p class="sent" role="status"><${Icon} name="check" size=${12} />${strings.sentTo(botName(item))}</p>`
       : sendNote
         ? html`<p class="note error" role="alert">${sendNote}</p>`
         : null
@@ -431,10 +425,7 @@ function Detail({
   const history = historyAll ? detail.history : detail.history.slice(0, HISTORY_SHOWN)
   return html`<div class="detail">
     <section class="decision" aria-label=${asks ? strings.botAsks : strings.itemStands}>
-      <p class="who">
-        <span class=${`dot ${item.status}`}></span
-        ><strong>${botName(item.bot, item.environment)}</strong> ${waitLine(item)}
-      </p>
+      <p class="who"><span class=${`dot ${item.status}`}></span><strong>${botName(item)}</strong> ${waitLine(item)}</p>
       ${
         asks
           ? detail.decisions.map(
@@ -634,7 +625,7 @@ function Row({
         ${
           !expanded && (showBot || ask)
             ? html`<span class="ask clamp1"
-                >${showBot ? html`<span class="by">${botName(item.bot, item.environment)}</span>` : null}${showBot && ask ? ' · ' : ''}${ask ?? ''}</span
+                >${showBot ? html`<span class="by">${botName(item)}</span>` : null}${showBot && ask ? ' · ' : ''}${ask ?? ''}</span
               >`
             : null
         }
@@ -685,10 +676,7 @@ function Row({
                 : quick === 'sending'
                   ? html`<span class="quick-note" role="status" aria-label=${strings.sendingNow}>…</span>`
                   : quick === 'sent'
-                    ? html`<span
-                        class="quick-note sent"
-                        role="status"
-                        aria-label=${strings.sentShort(botName(item.bot, item.environment))}
+                    ? html`<span class="quick-note sent" role="status" aria-label=${strings.sentShort(botName(item))}
                         ><${Icon} name="check" size=${14}
                       /></span>`
                     : html`${
@@ -703,8 +691,8 @@ function Row({
                               ? html`<button
                                   class="icon-button small send"
                                   onClick=${onQuick}
-                                  data-tip=${strings.replyTip(item.quickReply.label, botName(item.bot, item.environment))}
-                                  aria-label=${strings.replyLabel(item.quickReply.label, botName(item.bot, item.environment))}
+                                  data-tip=${strings.replyTip(item.quickReply.label, botName(item))}
+                                  aria-label=${strings.replyLabel(item.quickReply.label, botName(item))}
                                 >
                                   <${Icon} name="check" size=${14} />
                                 </button>`
@@ -787,7 +775,7 @@ function Group({
                   html`<${Row}
                     key=${item.key}
                     item=${item}
-                    avatar=${board.avatars[botKey(item.bot, item.environment)] ?? null}
+                    avatar=${board.avatars[botKey(item)] ?? null}
                     now=${board.loadedAt}
                     showBot=${showBot}
                     expanded=${actions.expanded === item.key}
@@ -936,14 +924,7 @@ export function App() {
         [key]: answer.sent ? 'sent' : { error: answer.reason ?? t().panel.notSent }
       }))
       if (answer.sent) {
-        say(
-          t().panel.quickSent(
-            item.quickReply!.label,
-            botName(item.bot, item.environment),
-            item.number,
-            t().status.waiting
-          )
-        )
+        say(t().panel.quickSent(item.quickReply!.label, botName(item), item.number, t().status.waiting))
         if (hadFocus) (rows[at + 1] ?? rows[at - 1])?.focus()
       }
     } catch (failure) {

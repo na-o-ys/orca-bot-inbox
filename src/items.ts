@@ -233,23 +233,23 @@ function questionOf(raw: RawItem['question']): string | null {
 export const itemKey = (number: number, environment: string | null | undefined): string =>
   environment ? `${environment}:${number}` : String(number)
 
+/** A bot and the paired server it lives on, as an item names them. */
+type BotRef = Pick<BotItem, 'bot' | 'environment'>
+
 /**
  * A bot's identity across computers: two computers can each have a bot of the same name. A bot on
  * this computer keeps its bare name, as before.
  */
-export const botKey = (bot: string, environment: string | null | undefined): string =>
-  environment ? `${environment}:${bot}` : bot
+export const botKey = ({ bot, environment }: BotRef): string => (environment ? `${environment}:${bot}` : bot)
 
 /** A bot as the panel names it: a paired server's bot says which server it lives on. */
-export const botName = (bot: string, environment: string | null | undefined): string =>
-  environment ? `${bot} (${environment})` : bot
+export const botName = ({ bot, environment }: BotRef): string => (environment ? `${bot} (${environment})` : bot)
 
 /** What the panel and the status bar call a failure: its bot, or the server when none could be read. */
 export const failureName = (failure: Failure): string =>
-  failure.bot === null ? (failure.environment ?? '') : botName(failure.bot, failure.environment)
+  failure.bot === null ? (failure.environment ?? '') : botName({ bot: failure.bot, environment: failure.environment })
 
 /** One row of `orca bot item list --json`, or null when it is closed or not an item. */
-
 export function toBotItem(
   bot: string,
   raw: RawItem,
@@ -299,7 +299,7 @@ export function compareItems(a: BotItem, b: BotItem): number {
 export type Filters = { bot: string | null }
 
 export function applyFilters(items: readonly BotItem[], filters: Filters): BotItem[] {
-  return items.filter((item) => filters.bot === null || botKey(item.bot, item.environment) === filters.bot)
+  return items.filter((item) => filters.bot === null || botKey(item) === filters.bot)
 }
 
 export type Group = { status: ItemStatus; label: string; items: BotItem[] }
@@ -344,11 +344,4 @@ export function shorten(text: string, max: number): string {
 export function whenLabel(since: number, now: number): string {
   if (now - since < 7 * DAY) return ageLabel(since, now)
   return t().shortDate(since)
-}
-
-/** Distinct values for a filter, in the alphabetical order of the language in use. */
-export function choices(values: readonly (string | null)[]): string[] {
-  return [...new Set(values.filter((value): value is string => value !== null))].sort((a, b) =>
-    a.localeCompare(b, language())
-  )
 }

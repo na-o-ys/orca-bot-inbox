@@ -17,7 +17,9 @@ const PARALLEL = 3
 
 type Runner = (args: string[]) => Promise<string>
 
-const orcaCli: Runner = (args) => run(orcaCommand(), args)
+// where the CLI is does not change while Orca runs: looked up once, on the first call
+let orcaPath: string | undefined
+const orcaCli: Runner = (args) => run((orcaPath ??= orcaCommand()), args)
 
 /** A bot on a paired Orca server is read and written there: every call about it names that server. */
 const on = (environment: string | null | undefined): string[] => (environment ? ['--environment', environment] : [])
@@ -53,7 +55,8 @@ async function botRefs(runner: Runner): Promise<{ bots: BotRef[]; unreachable: s
 
 async function openItems(
   runner: Runner,
-  { name: bot, environment }: BotRef
+  bot: string,
+  environment: string | null
 ): Promise<{ items: BotItem[]; cut: boolean }> {
   const items: BotItem[] = []
   let cursor: string | null = null
@@ -94,7 +97,7 @@ export async function loadBoard(
   for (let at = 0; at < readable.length; at += PARALLEL) {
     await Promise.all(
       readable.slice(at, at + PARALLEL).map(({ name: bot, environment }) =>
-        openItems(runner, { name: bot, environment }).then(
+        openItems(runner, bot, environment).then(
           (found) => {
             items.push(...found.items)
             if (found.cut) failures.push({ bot, environment, reason: t().cutAt(PAGE * MAX_PAGES) })
@@ -274,7 +277,7 @@ export function attentionLine(
   tone: 'neutral' | 'warning'
   tooltip: string
 } {
-  const bots = new Set(waiting.map((item) => botKey(item.bot, item.environment))).size
+  const bots = new Set(waiting.map(botKey)).size
   // a bot that could not be read may hold more: the count says it is a floor
   const partial = unread.length ? '+' : ''
   const missing = unread.length ? `\n${t().unreadable(unread)}` : ''
@@ -305,7 +308,7 @@ export function arrivals(known: ReadonlySet<string> | null, waiting: readonly Bo
 /** One notification for one arrival, a single summary for several. */
 export function notificationOf(items: readonly BotItem[]): { title: string; body: string } | null {
   if (!items.length) return null
-  const names = [...new Set(items.map((item) => botName(item.bot, item.environment)))]
+  const names = [...new Set(items.map(botName))]
   if (items.length === 1) return { title: t().notifyOne(names[0]!), body: `${items[0]!.number} ${items[0]!.title}` }
   return { title: t().notifyMany(items.length), body: names.join(', ') }
 }
