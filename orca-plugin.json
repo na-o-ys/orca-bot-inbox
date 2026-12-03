@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "bot-inbox",
   "name": "Bot Inbox",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Every item your Orca bots wait on you for, in one sidebar panel, what needs you first. Answer a bot's question from the panel, snooze an item until tomorrow or next week, see its pull requests, and count what needs you in the status bar.",
   "author": {
     "name": "ablause",
@@ -79,6 +79,9 @@
     ]
   },
   "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
     {
       "kind": "workspace:write"
     },

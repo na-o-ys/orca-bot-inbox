@@ -1,5 +1,5 @@
 // Pure logic shared by the worker (reading the CLI's JSON) and the panel (grouping and sorting).
-import type { BotItem, Deadline, ItemStatus, LinkedPr } from './protocol'
+import type { BotItem, Deadline, Failure, ItemStatus, LinkedPr } from './protocol'
 import { language, t, type RelativeDay } from './i18n.ts'
 
 /** The open statuses, in the order the panel shows their groups. */
@@ -229,10 +229,26 @@ function questionOf(raw: RawItem['question']): string | null {
   return text(raw.gist) ?? text(raw.text)?.split('\n')[0] ?? null
 }
 
-/** One row of `orca bot item list --json`, or null when it is closed or not an item. */
 /** An item's identity across computers: an item on this computer keeps its bare number, as before. */
 export const itemKey = (number: number, environment: string | null | undefined): string =>
   environment ? `${environment}:${number}` : String(number)
+
+/**
+ * A bot's identity across computers: two computers can each have a bot of the same name. A bot on
+ * this computer keeps its bare name, as before.
+ */
+export const botKey = (bot: string, environment: string | null | undefined): string =>
+  environment ? `${environment}:${bot}` : bot
+
+/** A bot as the panel names it: a paired server's bot says which server it lives on. */
+export const botName = (bot: string, environment: string | null | undefined): string =>
+  environment ? `${bot} (${environment})` : bot
+
+/** What the panel and the status bar call a failure: its bot, or the server when none could be read. */
+export const failureName = (failure: Failure): string =>
+  failure.bot === null ? (failure.environment ?? '') : botName(failure.bot, failure.environment)
+
+/** One row of `orca bot item list --json`, or null when it is closed or not an item. */
 
 export function toBotItem(
   bot: string,
@@ -268,7 +284,7 @@ export function toBotItem(
 
 /**
  * Items with a deadline first, the nearest first, an "échéance" that names no day after every
- * dated one; then the oldest. The number breaks a tie so the order never flickers.
+ * dated one; then the oldest. The number, then the key, break a tie so the order never flickers.
  */
 export function compareItems(a: BotItem, b: BotItem): number {
   if (!a.deadline !== !b.deadline) return a.deadline ? -1 : 1
@@ -276,13 +292,14 @@ export function compareItems(a: BotItem, b: BotItem): number {
     const gap = (a.deadline.at ?? Number.MAX_SAFE_INTEGER) - (b.deadline.at ?? Number.MAX_SAFE_INTEGER)
     if (gap) return gap
   }
-  return a.createdAt - b.createdAt || a.number - b.number
+  return a.createdAt - b.createdAt || a.number - b.number || a.key.localeCompare(b.key)
 }
 
+/** `bot` is a bot's key (`botKey`), so a filter keeps a same-named bot of another computer out. */
 export type Filters = { bot: string | null }
 
 export function applyFilters(items: readonly BotItem[], filters: Filters): BotItem[] {
-  return items.filter((item) => filters.bot === null || item.bot === filters.bot)
+  return items.filter((item) => filters.bot === null || botKey(item.bot, item.environment) === filters.bot)
 }
 
 export type Group = { status: ItemStatus; label: string; items: BotItem[] }

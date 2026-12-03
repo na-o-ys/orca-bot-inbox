@@ -1,5 +1,5 @@
 // What the panel draws, computed from the board and the person's choices, with no DOM: tested in Node.
-import { ageLabel, applyFilters, choices, groupItems, isSnoozed, needsYou, whenLabel } from '../items'
+import { ageLabel, applyFilters, botKey, botName, groupItems, isSnoozed, needsYou, whenLabel } from '../items'
 import { language, t } from '../i18n'
 
 export { isSnoozed }
@@ -14,12 +14,14 @@ export const DEFAULT_OPEN: GroupKey[] = ['needs_you', 'in_progress']
 export type GroupKey = ItemStatus | 'snoozed'
 
 export type Choices = {
+  /** The chosen bot's key (`botKey`), or null for all. */
   bot: string | null
   open: GroupKey[]
   uncapped: GroupKey[]
 }
 
-export type BotChip = { name: string; avatar: string | null; needsYou: number; open: number }
+/** One bot in the strip: `key` tells apart same-named bots of two computers, `name` says which is which. */
+export type BotChip = { key: string; bot: string; name: string; avatar: string | null; needsYou: number; open: number }
 
 export type GroupView = {
   status: GroupKey
@@ -36,36 +38,45 @@ export type View = {
   headline: string | null
   since: string | null
   bots: BotChip[]
-  bot: string | null
+  /** The chosen bot, when it is still on the board. */
+  bot: BotChip | null
   groups: GroupView[]
   empty: 'none' | 'filtered' | null
 }
 
 /** The bots in the strip: those with something waiting on you first, then by name. */
 function botChips(board: Board): BotChip[] {
-  return choices(board.items.map((item) => item.bot))
-    .map((name) => {
-      const own = board.items.filter((item) => item.bot === name)
-      return {
-        name,
-        avatar: board.avatars[name] ?? null,
-        needsYou: own.filter((item) => item.status === 'needs_you' && !isSnoozed(item, board.loadedAt)).length,
-        open: own.length
+  const chips = new Map<string, BotChip>()
+  for (const item of board.items) {
+    const key = botKey(item.bot, item.environment)
+    let chip = chips.get(key)
+    if (!chip) {
+      chip = {
+        key,
+        bot: item.bot,
+        name: botName(item.bot, item.environment),
+        avatar: board.avatars[key] ?? null,
+        needsYou: 0,
+        open: 0
       }
-    })
-    .sort((a, b) => b.needsYou - a.needsYou || a.name.localeCompare(b.name, language()))
+      chips.set(key, chip)
+    }
+    chip.open++
+    if (item.status === 'needs_you' && !isSnoozed(item, board.loadedAt)) chip.needsYou++
+  }
+  return [...chips.values()].sort((a, b) => b.needsYou - a.needsYou || a.name.localeCompare(b.name, language()))
 }
 
 export function buildView(board: Board, chosen: Choices): View {
   const bots = botChips(board)
   // a stored choice whose bot left the board falls back to all, instead of hiding everything
-  const bot = chosen.bot !== null && bots.some((chip) => chip.name === chosen.bot) ? chosen.bot : null
+  const bot = bots.find((chip) => chip.key === chosen.bot) ?? null
   const now = board.loadedAt
-  const filtered = applyFilters(board.items, { bot })
+  const filtered = applyFilters(board.items, { bot: bot?.key ?? null })
   const shown = filtered.filter((item) => !isSnoozed(item, now))
   const snoozed = filtered
     .filter((item) => isSnoozed(item, now))
-    .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || a.number - b.number)
+    .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || a.number - b.number || a.key.localeCompare(b.key))
   const { count, oldestAt } = needsYou(shown)
   const waitingBots = new Set(shown.filter((item) => item.status === 'needs_you').map((item) => item.bot)).size
   const sections: { status: GroupKey; label: string; items: BotItem[] }[] = [
@@ -92,7 +103,7 @@ export function buildView(board: Board, chosen: Choices): View {
       count === 0
         ? null
         : bot !== null
-          ? strings.forBot(bot, strings.needYou(count))
+          ? strings.forBot(bot.name, strings.needYou(count))
           : `${strings.needYou(count)}${waitingBots > 1 ? strings.acrossBots(waitingBots) : ''}`,
     since:
       oldestAt === null

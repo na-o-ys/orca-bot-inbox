@@ -98,6 +98,7 @@ const en = {
   },
 
   cutAt: (count: number) => `cut off at ${count} items`,
+  serverUnreachable: 'Orca could not reach this server; its last items stay shown',
   answerBody: (number: number, title: string, answers: readonly { question: string; reply: string }[]) =>
     [
       `Answer from your owner to item ${number} "${title}", sent from the Bot Inbox panel.`,
@@ -283,6 +284,7 @@ const fr: Strings = {
   },
 
   cutAt: (count) => `coupé à ${count} cartes`,
+  serverUnreachable: "Orca n'a pas pu joindre ce serveur ; ses dernières cartes restent affichées",
   answerBody: (number, title, answers) =>
     [
       `Réponse de ton propriétaire à la carte ${number} « ${title} », envoyée depuis le panneau Bot Inbox.`,

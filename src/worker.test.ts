@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { loadBoard, openChat } from './worker'
+import { buildView } from './web/view'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
 
 const envelope = (result: unknown) => JSON.stringify({ ok: true, result })
@@ -22,8 +23,8 @@ test('reads every bot, follows cursors, and names a bot that failed', async () =
     [['Cofounder', 1]]
   )
   assert.deepEqual(board.failures, [
-    { bot: 'Broken', reason: 'bot not found' },
-    { bot: 'Busy', reason: 'coupé à 500 cartes' }
+    { bot: 'Broken', environment: null, reason: 'bot not found' },
+    { bot: 'Busy', environment: null, reason: 'coupé à 500 cartes' }
   ])
   assert.deepEqual(board.avatars, { Cofounder: 'data:image/svg+xml;base64,AA' })
   assert.ok(calls.every((args) => args.at(-1) === '--json'))
@@ -76,7 +77,7 @@ test('the first read notifies nothing; later, one arrival names its bot and seve
   const a = item({ number: 1, bot: 'Cofounder', title: 'Choisir' })
   const b = item({ number: 2, bot: 'Release Manager' })
   assert.deepEqual(arrivals(null, [a]), [])
-  assert.deepEqual(arrivals(new Map([['1', 'Cofounder']]), [a, b]), [b])
+  assert.deepEqual(arrivals(new Set(['1']), [a, b]), [b])
   assert.deepEqual(notificationOf([a]), { title: 'Cofounder a besoin de toi', body: '1 Choisir' })
   assert.deepEqual(notificationOf([a, b]), {
     title: "2 nouvelles cartes t'attendent",
@@ -91,25 +92,58 @@ test('the first read notifies nothing; later, one arrival names its bot and seve
   assert.equal(attentionLine([]).tone, 'neutral')
 })
 
-test('an unreadable bot keeps its items known, so its answer is no flood, and the count says it is a floor', async () => {
-  const { nextKnown, arrivals, attentionLine } = await import('./worker')
+test('an unreadable bot keeps its items of the last read, so its answer is no flood, and the count says it is a floor', async () => {
+  const { arrivals, attentionLine } = await import('./worker')
   const a = item({ number: 1, bot: 'Cofounder' })
   const b = item({ number: 2, bot: 'Broken' })
-  const known = nextKnown(
-    new Map([
-      ['1', 'Cofounder'],
-      ['2', 'Broken']
-    ]),
-    [a],
-    ['Broken']
+  const runner = async (args: string[]) => {
+    if (args[1] === 'list') return envelope({ bots: [{ name: 'Cofounder' }, { name: 'Broken' }] })
+    if (args.includes('Broken')) throw new Error('bot not found')
+    return envelope({ items: [{ number: 1, status: 'needs_you', title: 'Un', createdAt: 1 }] })
+  }
+  const board = await loadBoard(runner, async () => ({}), [
+    a,
+    b,
+    item({ number: 3, bot: 'Broken', environment: 'macmini' })
+  ])
+  assert.deepEqual(
+    board.items.map((row) => row.key),
+    ['1', '2']
   )
-  assert.deepEqual([...known.keys()], ['1', '2'])
-  assert.deepEqual(arrivals(known, [a, b]), [])
+  assert.deepEqual(arrivals(new Set(['1', '2']), board.items), [])
   assert.deepEqual(attentionLine([a], ['Broken']), {
     text: 'Bots 1+',
     tone: 'warning',
     tooltip: "Bot Inbox : 1 carte t'attend\nBroken illisible"
   })
+})
+
+test('a paired server Orca cannot reach is named, is not asked, and keeps its items of the last read', async () => {
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    if (args[1] === 'list')
+      return envelope({
+        bots: [{ name: 'Env' }, { name: 'Oma', server: { name: 'omarchy', on: 'omarchy' } }],
+        unreachable: [{ name: 'omarchy' }]
+      })
+    return envelope({ items: [] })
+  }
+  const kept = item({ number: 2, bot: 'Oma', environment: 'omarchy' })
+  const board = await loadBoard(runner, async () => ({}), [item({ number: 2, bot: 'Env' }), kept])
+  assert.deepEqual(board.failures, [
+    {
+      bot: null,
+      environment: 'omarchy',
+      reason: "Orca n'a pas pu joindre ce serveur ; ses dernières cartes restent affichées"
+    }
+  ])
+  assert.deepEqual(board.items, [kept])
+  assert.ok(calls.every((args) => !args.includes('Oma')))
+  // an answer sent to it before is kept while it is away
+  const { stillAsked } = await import('./worker')
+  const sent = { 'omarchy:2': { question: 'e1', at: 1 }, '9': { question: 'e9', at: 1 } }
+  assert.deepEqual(stillAsked(sent, [{ ...kept, questionId: 'e1' }]), { 'omarchy:2': { question: 'e1', at: 1 } })
 })
 
 test('an answer goes to the chat that owns the item, only while the item still waits on you', async () => {
@@ -330,4 +364,75 @@ test('snoozes and answers kept here are told apart by server', async () => {
     [null, NOW + DAY]
   )
   assert.deepEqual(snoozed.snoozedHere, ['macmini:2'])
+})
+
+test("a paired server's chat is found on that server and opened here, a Git worktree by this Orca's id for it", async () => {
+  const runner = async () =>
+    envelope({
+      agents: [
+        { orcaSessionId: 'bot-chat', worktreeId: 'folder:4034f436' },
+        { orcaSessionId: 'worker-chat', worktreeId: 'repo-1::/Users/alice/projects/demo-app' }
+      ]
+    })
+  const opened: string[] = []
+  const open = async (id: string) => void opened.push(id)
+  const list = async () => [
+    {
+      id: 'identity:local|repo-9::/Users/alice/projects/demo-app',
+      path: '/Users/alice/projects/demo-app',
+      hostId: 'local'
+    },
+    {
+      id: 'identity:runtime:470a|repo-1::/Users/alice/projects/demo-app',
+      path: '/Users/alice/projects/demo-app',
+      hostId: 'runtime:470a'
+    }
+  ]
+  assert.deepEqual(await openChat(runner, open, 'bot-chat', 'build-mac', list), { opened: true })
+  assert.deepEqual(await openChat(runner, open, 'worker-chat', 'build-mac', list), { opened: true })
+  assert.deepEqual(opened, ['folder:4034f436', 'identity:runtime:470a|repo-1::/Users/alice/projects/demo-app'])
+  // a worktree this Orca does not list is tried by the server's own id; a chat here keeps its id
+  opened.length = 0
+  await openChat(runner, open, 'worker-chat', 'build-mac', async () => [])
+  await openChat(runner, open, 'worker-chat', null, list)
+  assert.deepEqual(opened, ['repo-1::/Users/alice/projects/demo-app', 'repo-1::/Users/alice/projects/demo-app'])
+})
+
+test('two bots of the same name on two computers stay two bots: chip, filter, avatar, failure and notification', async () => {
+  const { attentionLine, notificationOf } = await import('./worker')
+  const { failureName } = await import('./items')
+  const runner = async (args: string[]) => {
+    if (args[1] === 'list')
+      return envelope({ bots: [{ name: 'Env' }, { name: 'Env', server: { name: 'macmini', on: 'macmini' } }] })
+    if (args.includes('--environment')) throw new Error('timeout')
+    return envelope({ items: [{ number: 1, status: 'needs_you', title: 'Ici', createdAt: 1 }] })
+  }
+  const asked: string[][] = []
+  const board = await loadBoard(
+    runner,
+    async (names) => {
+      asked.push(names)
+      return { Env: 'data:image/svg+xml;base64,AA' }
+    },
+    [item({ number: 1, bot: 'Env', environment: 'macmini', title: 'Là-bas' })]
+  )
+  // only this computer's bot has a mascot here
+  assert.deepEqual(asked, [['Env']])
+  assert.deepEqual(board.failures.map(failureName), ['Env (macmini)'])
+  const view = buildView(board, { bot: null, open: [], uncapped: [] })
+  assert.deepEqual(
+    view.bots.map((chip) => [chip.key, chip.name, chip.avatar !== null]),
+    [
+      ['Env', 'Env', true],
+      ['macmini:Env', 'Env (macmini)', false]
+    ]
+  )
+  const remote = buildView(board, { bot: 'macmini:Env', open: ['needs_you'], uncapped: [] })
+  assert.deepEqual(
+    remote.groups[0]!.rows.map((row) => row.title),
+    ['Là-bas']
+  )
+  assert.equal(remote.headline, "Env (macmini) : 1 carte t'attend")
+  assert.equal(attentionLine(board.items).tooltip, "Bot Inbox : 2 cartes t'attendent chez 2 bots")
+  assert.deepEqual(notificationOf([board.items[1]!]), { title: 'Env (macmini) a besoin de toi', body: '1 Là-bas' })
 })

@@ -72,12 +72,21 @@ export type ItemDetail = {
   history: { at: number; who: 'owner' | 'bot'; text: string }[]
 }
 
+/** A bot, or a whole paired server when `bot` is null, that the last read could not read. */
+export type Failure = { bot: string | null; environment: string | null; reason: string }
+
 export type Board = {
   items: BotItem[]
-  /** Bots whose items could not be read, with why. */
-  failures: { bot: string; reason: string }[]
+  /**
+   * Bots whose items could not be read, with why; `bot` is null for a paired server Orca could not
+   * reach at all. Their items of the last read stay on the board until they can be read again.
+   */
+  failures: Failure[]
   loadedAt: number
-  /** Each bot's mascot as Orca draws it, a data URL keyed by bot name; a bot without one is left out. */
+  /**
+   * Each bot's mascot as Orca draws it, a data URL keyed by bot key (`botKey`: the bare name on this
+   * computer); a bot without one, as any bot of a paired server, is left out.
+   */
   avatars: Record<string, string>
   /** Items this panel set aside, by key, which it can bring back; one set aside in Orca is only shown. */
   snoozedHere: string[]

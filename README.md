@@ -69,5 +69,7 @@ orca plugin dev watch .
 
 ## Fork changes (na-o-ys)
 
-- **Bots on paired servers.** `orca bot list` also names the bots of a paired Orca server, with `server.on`. Every call about such a bot (reading its items, showing one, answering it, opening its chat) now adds `--environment <server.on>`, and its items are told apart from same-numbered items on this computer.
-- **The CLI's name.** The worker runs `$ORCA_CLI_COMMAND`, else `orca`, else `orca-ide` (the name Orca registers on Linux).
+- **Bots on paired servers.** `orca bot list` also names the bots of a paired Orca server, with `server.on`. Every call about such a bot (reading its items, showing one, answering it, opening its chat) adds `--environment <server.on>`. Items are told apart from same-numbered items on this computer, and bots from same-named bots: the strip, the filter, avatars, failures and the cards name the server (`Env (macmini)`).
+- **A server that does not answer.** A paired server listed as unreachable, or a bot that cannot be read, is named under "Some bots could not be read" and keeps its items of the last read, so they neither vanish nor notify again, and answers sent to them are not forgotten.
+- **Open chat on a paired server.** A Git worktree chat of a paired server opens by the id this Orca's `workspace.list` gives it (needs `workspace:read`).
+- **The CLI on Linux.** The worker runs `$ORCA_CLI_COMMAND`, else looks in Orca's own folders before the inherited PATH; on Linux it runs `orca-ide`, then the shim in `~/.config/orca/linux-orca-cli-shim`, and never GNOME's `/usr/bin/orca` screen reader.

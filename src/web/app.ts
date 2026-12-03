@@ -1,7 +1,7 @@
 // The panel: a header that says what waits on you, a strip of bot tiles to filter by, then the
 // items grouped by status. A press unfolds an item; its bot's chat is one more press away.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
-import { itemKey, whenLabel } from '../items'
+import { botKey, botName, failureName, itemKey, whenLabel } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, ItemDetail, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
@@ -133,12 +133,12 @@ function BotStrip({
       (bot) =>
         html`<button
           class="bot"
-          aria-pressed=${current === bot.name}
+          aria-pressed=${current === bot.key}
           title=${strings.botTitle(bot.name, bot.needsYou, bot.open)}
           aria-label=${strings.botLabel(bot.name, bot.needsYou)}
-          onClick=${() => onPick(current === bot.name ? null : bot.name)}
+          onClick=${() => onPick(current === bot.key ? null : bot.key)}
         >
-          <${Avatar} name=${bot.name} src=${bot.avatar} size=${26} />
+          <${Avatar} name=${bot.bot} src=${bot.avatar} size=${26} />
           ${bot.needsYou ? html`<span class="count" aria-hidden="true">${bot.needsYou}</span>` : null}
         </button>`
     )}
@@ -394,7 +394,11 @@ function Detail({
       </button>`
     : null
   const chat = item.chatId
-    ? html`<button class="quiet" onClick=${onOpenChat} aria-label=${strings.openChatOf(item.bot)}>
+    ? html`<button
+        class="quiet"
+        onClick=${onOpenChat}
+        aria-label=${strings.openChatOf(botName(item.bot, item.environment))}
+      >
         <span>${strings.openChat}</span><${Icon} name="external" size=${11} />
       </button>`
     : null
@@ -403,7 +407,9 @@ function Detail({
   const actions = html`<div class="actions">${submit}${chat}${sending === 'sent' || !snoozable ? null : later}</div>`
   const sentNote =
     sending === 'sent'
-      ? html`<p class="sent" role="status"><${Icon} name="check" size=${12} />${strings.sentTo(item.bot)}</p>`
+      ? html`<p class="sent" role="status">
+          <${Icon} name="check" size=${12} />${strings.sentTo(botName(item.bot, item.environment))}
+        </p>`
       : sendNote
         ? html`<p class="note error" role="alert">${sendNote}</p>`
         : null
@@ -425,7 +431,10 @@ function Detail({
   const history = historyAll ? detail.history : detail.history.slice(0, HISTORY_SHOWN)
   return html`<div class="detail">
     <section class="decision" aria-label=${asks ? strings.botAsks : strings.itemStands}>
-      <p class="who"><span class=${`dot ${item.status}`}></span><strong>${item.bot}</strong> ${waitLine(item)}</p>
+      <p class="who">
+        <span class=${`dot ${item.status}`}></span
+        ><strong>${botName(item.bot, item.environment)}</strong> ${waitLine(item)}
+      </p>
       ${
         asks
           ? detail.decisions.map(
@@ -625,7 +634,7 @@ function Row({
         ${
           !expanded && (showBot || ask)
             ? html`<span class="ask clamp1"
-                >${showBot ? html`<span class="by">${item.bot}</span>` : null}${showBot && ask ? ' · ' : ''}${ask ?? ''}</span
+                >${showBot ? html`<span class="by">${botName(item.bot, item.environment)}</span>` : null}${showBot && ask ? ' · ' : ''}${ask ?? ''}</span
               >`
             : null
         }
@@ -676,7 +685,10 @@ function Row({
                 : quick === 'sending'
                   ? html`<span class="quick-note" role="status" aria-label=${strings.sendingNow}>…</span>`
                   : quick === 'sent'
-                    ? html`<span class="quick-note sent" role="status" aria-label=${strings.sentShort(item.bot)}
+                    ? html`<span
+                        class="quick-note sent"
+                        role="status"
+                        aria-label=${strings.sentShort(botName(item.bot, item.environment))}
                         ><${Icon} name="check" size=${14}
                       /></span>`
                     : html`${
@@ -691,8 +703,8 @@ function Row({
                               ? html`<button
                                   class="icon-button small send"
                                   onClick=${onQuick}
-                                  data-tip=${strings.replyTip(item.quickReply.label, item.bot)}
-                                  aria-label=${strings.replyLabel(item.quickReply.label, item.bot)}
+                                  data-tip=${strings.replyTip(item.quickReply.label, botName(item.bot, item.environment))}
+                                  aria-label=${strings.replyLabel(item.quickReply.label, botName(item.bot, item.environment))}
                                 >
                                   <${Icon} name="check" size=${14} />
                                 </button>`
@@ -775,7 +787,7 @@ function Group({
                   html`<${Row}
                     key=${item.key}
                     item=${item}
-                    avatar=${board.avatars[item.bot] ?? null}
+                    avatar=${board.avatars[botKey(item.bot, item.environment)] ?? null}
                     now=${board.loadedAt}
                     showBot=${showBot}
                     expanded=${actions.expanded === item.key}
@@ -904,7 +916,7 @@ export function App() {
       delete next[key]
       return next
     })
-    document.querySelector<HTMLButtonElement>(`button.item[data-key="${item.key}"]`)?.focus()
+    document.querySelector<HTMLButtonElement>(`button.item[data-key="${CSS.escape(item.key)}"]`)?.focus()
   }
   async function deliver(item: BotItem, key: string): Promise<void> {
     delete timers.current[key]
@@ -924,7 +936,14 @@ export function App() {
         [key]: answer.sent ? 'sent' : { error: answer.reason ?? t().panel.notSent }
       }))
       if (answer.sent) {
-        say(t().panel.quickSent(item.quickReply!.label, item.bot, item.number, t().status.waiting))
+        say(
+          t().panel.quickSent(
+            item.quickReply!.label,
+            botName(item.bot, item.environment),
+            item.number,
+            t().status.waiting
+          )
+        )
         if (hadFocus) (rows[at + 1] ?? rows[at - 1])?.focus()
       }
     } catch (failure) {
@@ -1004,7 +1023,10 @@ export function App() {
     // unfold: false only selects the card, as J and K do, so its triage bar shows
     if (focus.unfold === false) {
       setSelected(item.key)
-      setTimeout(() => document.querySelector<HTMLButtonElement>(`button.item[data-key="${item.key}"]`)?.focus(), 100)
+      setTimeout(
+        () => document.querySelector<HTMLButtonElement>(`button.item[data-key="${CSS.escape(item.key)}"]`)?.focus(),
+        100
+      )
       return
     }
     if (expanded !== item.key) void toggleItem(item)
@@ -1108,7 +1130,7 @@ export function App() {
   return html`<main>
     <div class="header">
       <div style="flex:1;min-width:0">
-        <p class="headline">${view.headline ?? (view.bot ? strings.nothingFor(view.bot) : strings.nothing)}</p>
+        <p class="headline">${view.headline ?? (view.bot ? strings.nothingFor(view.bot.name) : strings.nothing)}</p>
         <p class="since">
           ${fresh.length ? html`<strong class="fresh-count">${strings.unread(fresh.length)}</strong>${view.since ? ' · ' : ''}` : null}${view.since ? (fresh.length ? view.since.charAt(0).toLowerCase() + view.since.slice(1) : view.since) : fresh.length ? null : strings.carryOn}
         </p>
@@ -1143,12 +1165,12 @@ export function App() {
         : null
     }
     <p class="announce" role="status" aria-live="polite">${announce ?? ''}</p>
-    <${BotStrip} bots=${view.bots} current=${view.bot} onPick=${setBot} />
+    <${BotStrip} bots=${view.bots} current=${view.bot?.key ?? null} onPick=${setBot} />
     ${
       board.failures.length
         ? html`<div class="notice" role="status">
             <strong>${strings.partial}</strong
-            >${board.failures.map((failure) => html`<div>${strings.failure(failure.bot, failure.reason)}</div>`)}
+            >${board.failures.map((failure) => html`<div>${strings.failure(failureName(failure), failure.reason)}</div>`)}
           </div>`
         : null
     }

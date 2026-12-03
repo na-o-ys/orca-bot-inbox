@@ -47,11 +47,11 @@ test('within a group, a deadline comes first, the nearest first, then the oldest
   )
 })
 
-test('the same age falls back to the number, so the order never flickers', () => {
-  const [group] = groupItems([item({ number: 8 }), item({ number: 3 })])
+test('the same age falls back to the number, then the key, so the order never flickers', () => {
+  const [group] = groupItems([item({ number: 8 }), item({ number: 3, environment: 'macmini' }), item({ number: 3 })])
   assert.deepEqual(
-    group.items.map((row) => row.number),
-    [3, 8]
+    group.items.map((row) => row.key),
+    ['3', 'macmini:3', '8']
   )
 })
 
@@ -156,6 +156,13 @@ test('filters by bot, and counts what needs you', () => {
   assert.deepEqual(
     applyFilters(items, { bot: 'Release Manager' }).map((row) => row.number),
     [2, 3]
+  )
+  // a same-named bot of a paired server is another bot
+  assert.deepEqual(
+    applyFilters([...items, item({ number: 4, bot: 'Release Manager', environment: 'macmini' })], {
+      bot: 'macmini:Release Manager'
+    }).map((row) => row.key),
+    ['macmini:4']
   )
   assert.deepEqual(needsYou(items), { count: 2, oldestAt: NOW - 7 * DAY })
   assert.deepEqual(needsYou([]), { count: 0, oldestAt: null })
